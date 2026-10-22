@@ -12,6 +12,7 @@ from attendance import TEACHER as ATTENDANCE_TEACHER
 from catalog import load_catalog
 from database import BookingConflict, TopicInUse
 from settings import ADMIN_IDS, APP_TIMEZONE
+from topic_notifications import topic_notification_message
 
 ALLOWED_GROUPS = ('МН-4-25-01', 'МН-4-25-02')
 ENGLISH_SUBJECT = 'Иностранный язык профессиональных коммуникаций'
@@ -417,6 +418,7 @@ class Service:
                 'deadline': row['deadline'], 'isCommon': row['is_common'],
                 'isMulti': row['is_multi'], 'group': row['group_name'], 'url': row['url']
             } for row in self.db.get_topic_drafts(user_id)]
+            result['topicDraftNotification'] = topic_notification_message(result['topicDrafts'])
             result['auditLog'] = [{
                 'id': row['id'], 'action': row['action'], 'entityType': row['entity_type'],
                 'entityId': row['entity_id'], 'summary': row['summary'],

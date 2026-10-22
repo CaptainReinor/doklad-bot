@@ -229,7 +229,8 @@ async function main() {
         assert.equal(await admin.locator('.draft-item').count(), 2);
         assert.match(await admin.locator('.draft-item').first().textContent(), /№40/);
         assert.match(await admin.locator('.notification-preview').textContent(), /Добавлены новые темы докладов: 2/);
-        assert.match(await admin.locator('.notification-preview').textContent(), /Массовая тема А/);
+        assert.match(await admin.locator('.notification-preview').textContent(), /Тем: 2 · Срок: 10\.10\.2026/);
+        assert.doesNotMatch(await admin.locator('.notification-preview').textContent(), /Массовая тема А|Материалы:|https?:/);
         admin.once('dialog', dialog => dialog.accept());
         await admin.getByRole('button', {name:'Опубликовать 2 тем'}).click();
         await admin.locator('input[value="Массовая тема Б"]').waitFor();

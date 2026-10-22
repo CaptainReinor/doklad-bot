@@ -12,6 +12,7 @@ from attendance import GROUP as ATTENDANCE_GROUP
 from attendance import message as attendance_message
 from settings import APP_TIMEZONE, NOTIFICATION_INTERVAL
 from storage import cleanup_uploads
+from topic_notifications import topic_notification_message
 
 logger = logging.getLogger(__name__)
 DEADLINE_REMINDER_HOUR = 9
@@ -189,7 +190,7 @@ def check_notifications(service, send_message, *, now=None):
                 next_attempt=deadline_reminder_time(now).timestamp())
     direct_jobs = []
     topic_batches = {}
-    for job in service.db.claim_notifications(limit=500, now=now.timestamp()):
+    for job in service.db.claim_notifications(limit=500, now=now.timestamp(), complete_topic_batches=True):
         if job['kind'] == 'attendance':
             current = service.db.get_attendance_settings()
             recipient = service.db.get_user(job['user_id'])
@@ -298,25 +299,8 @@ def check_notifications(service, send_message, *, now=None):
             entry['topic'] = topic
             entry['kinds'].add(event_kind)
             entry['jobs'].append(job)
-        lines = []
-        for entry in merged.values():
-            topic = entry['topic']
-            scope = 'Общий доклад' if topic['isCommon'] else f"Группа: {topic['group']}"
-            deadline = f"\nСрок: {topic['deadline']}" if topic.get('deadline') else ''
-            link = f"\nМатериалы: {topic['url']}" if topic.get('url') else ''
-            lines.append(
-                f"№{topic['number']}. {topic['title']}\nПредмет: {topic['subject']}\n{scope}{deadline}{link}")
         kinds = {kind for entry in merged.values() for kind in entry['kinds']}
-        count = len(merged)
-        if kinds == {'topic-added'}:
-            heading = ('Добавлена новая тема доклада' if count == 1 else
-                       f'Добавлены новые темы докладов: {count}')
-        elif kinds == {'topic-changed'}:
-            heading = ('Изменена тема доклада' if count == 1 else
-                       f'Изменены темы докладов: {count}')
-        else:
-            heading = f'Обновления тем докладов: {count}'
-        message = heading + '\n\n' + '\n\n'.join(lines)
+        message = topic_notification_message([entry['topic'] for entry in merged.values()], kinds)
         try:
             send_message(user_id, message)
         except Exception as exc:

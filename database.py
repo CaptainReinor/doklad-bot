@@ -1412,13 +1412,27 @@ class Database:
             self._enqueue(conn, kind, message, event_key=event_key, recipients=recipients,
                           next_attempt=next_attempt)
 
-    def claim_notifications(self, limit=30, now=None):
+    def claim_notifications(self, limit=30, now=None, *, complete_topic_batches=False):
         now = time.time() if now is None else now
         with self.connection() as conn:
             conn.execute('BEGIN IMMEDIATE')
             rows = conn.execute('''SELECT * FROM notification_jobs WHERE sent_at IS NULL
                 AND next_attempt<=? AND (claimed_at IS NULL OR claimed_at<?)
                 ORDER BY rowid LIMIT ?''', (now, now - 300, limit)).fetchall()
+            if complete_topic_batches:
+                # A per-job limit can split one student's 20-topic publication over
+                # two cycles when the same publication has many recipients.
+                recipients = sorted({row['user_id'] for row in rows if row['kind'] == 'topics' and
+                    row['event_key'].startswith(('topic-added:', 'topic-changed:'))})
+                if recipients:
+                    placeholders = ','.join('?' for _ in recipients)
+                    extra = conn.execute(f'''SELECT * FROM notification_jobs WHERE sent_at IS NULL
+                        AND kind='topics' AND user_id IN ({placeholders})
+                        AND (event_key LIKE 'topic-added:%' OR event_key LIKE 'topic-changed:%')
+                        AND next_attempt<=? AND (claimed_at IS NULL OR claimed_at<?)
+                        ORDER BY rowid''', (*recipients, now, now - 300)).fetchall()
+                    selected = {(row['event_key'], row['user_id']) for row in rows}
+                    rows.extend(row for row in extra if (row['event_key'], row['user_id']) not in selected)
             ready = []
             for row in rows:
                 identity = (row['event_key'], row['user_id'])

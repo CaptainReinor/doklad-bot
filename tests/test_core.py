@@ -390,7 +390,8 @@ def test_topic_additions_and_edits_are_group_scoped_and_batched(service):
     check_notifications(service, lambda uid, text: sent.append((uid, text)))
     assert len(sent) == 1 and sent[0][0] == 1
     assert 'Добавлены новые темы докладов: 2' in sent[0][1]
-    assert 'Новая тема один' in sent[0][1] and 'Новая тема два' in sent[0][1]
+    assert 'Тем: 2 · Срок: 25.09.2026' in sent[0][1]
+    assert sent[0][1].count(subject) == 1
 
     topic = next(item for item in service.catalog()['topics'] if item['title'] == 'Новая тема один')
     service.perform(ADMIN, {'action': 'update_topic', 'topicId': topic['id'],
@@ -737,7 +738,8 @@ def test_persistent_bulk_topic_draft_preview_publication_and_audit(service):
     check_notifications(service, lambda user_id, text: sent.append((user_id, text)))
     student_messages = [text for user_id, text in sent if user_id == 1 and 'Добавлены новые темы' in text]
     assert len(student_messages) == 1
-    assert all(title in student_messages[0] for title in payload['titles'])
+    assert 'Тем: 2 · Срок: 30.09.2026' in student_messages[0]
+    assert student_messages[0] == state['topicDraftNotification']
 
 
 def test_new_deadline_drives_reminder_and_cancels_old_job(service):

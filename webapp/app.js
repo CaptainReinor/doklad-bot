@@ -13,6 +13,7 @@ const visibleStudentPresentationPlaces = new Map();
 let bookings = [], myBookings = [], notificationSettings = {};
 let adminTopics = [], adminLessons = [], adminAssignments = [], adminAnnouncements = [];
 let adminTopicDrafts = [], adminAuditLog = [], adminStats = null;
+let adminTopicDraftNotification = "";
 let userData = null, isRegistered = false, isAdmin = false;
 let connected = false, busy = false, editingProfile = false;
 let editingTopics = false, editingSchedule = false, editingHomework = false, editingAudit = false, editingStats = false;
@@ -290,6 +291,7 @@ function applyState(data) {
     adminAssignments = isAdmin && Array.isArray(data.adminAssignments) ? data.adminAssignments : [];
     adminAnnouncements = isAdmin && Array.isArray(data.adminAnnouncements) ? data.adminAnnouncements : [];
     adminTopicDrafts = isAdmin && Array.isArray(data.topicDrafts) ? data.topicDrafts : [];
+    adminTopicDraftNotification = isAdmin ? data.topicDraftNotification || "" : "";
     adminAuditLog = isAdmin && Array.isArray(data.auditLog) ? data.auditLog : [];
     attendanceReminder = isAdmin && data.attendanceReminder ? data.attendanceReminder : null;
     adminStats = isAdmin && data.adminStats && typeof data.adminStats === "object" ? data.adminStats : null;
@@ -1077,14 +1079,7 @@ async function createTopic() {
 }
 
 function topicDraftPreview() {
-    const heading = adminTopicDrafts.length === 1 ? "Добавлена новая тема доклада"
-        : `Добавлены новые темы докладов: ${adminTopicDrafts.length}`;
-    const rows = adminTopicDrafts.map(item => {
-        const scope = item.isCommon ? "Общий доклад" : `Группа: ${item.group}`;
-        const number = item.number ? `№${item.number}` : "№ назначится автоматически";
-        return `${number}. ${item.title}\nПредмет: ${item.subject}\n${scope}${item.deadline ? `\nСрок: ${item.deadline}` : ""}${item.url ? `\nМатериалы: ${item.url}` : ""}`;
-    });
-    return `${heading}\n\n${rows.join("\n\n")}`;
+    return adminTopicDraftNotification;
 }
 
 async function addTopicDrafts() {
