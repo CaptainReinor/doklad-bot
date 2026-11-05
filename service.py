@@ -19,6 +19,10 @@ ENGLISH_SUBJECT = 'Иностранный язык профессиональн�
 # Keep the old report-slot implementation and its data available for a future return.
 # Lesson-specific Zolotukhin lists use student_presentations and are independent.
 LEGACY_REPORT_QUEUES_ENABLED = False
+# One-off return requested for this lesson only; other dates keep topic-number order.
+REPORT_QUEUE_EXCEPTIONS = frozenset({
+    ('05.11.2026', 'Развитие компетенций руководителя проекта и проектных команд'),
+})
 STUDENT_PRESENTATION_SUBJECTS = frozenset({
     'Управление бизнес-процессами',
     'Методы реализации научно-исследовательских проектов',
@@ -243,12 +247,13 @@ class Service:
 
     def presentation_queues(self, user_id, queue_date=None, *, lessons=None,
                             topics=None, booking_rows=None):
-        if not LEGACY_REPORT_QUEUES_ENABLED:
-            return []
         queue_date = queue_date or self._today_string()
+        if queue_date != self._today_string():
+            return []
         lessons = [item for item in (lessons if lessons is not None else self.visible_lessons(user_id))
                    if item['date'] == queue_date]
-        subjects = sorted({item['subject'] for item in lessons})
+        subjects = sorted({item['subject'] for item in lessons
+                           if self._report_queue_enabled(queue_date, item['subject'])})
         topics = [item for item in (topics if topics is not None else self.visible_topics(
             user_id, include_inactive=True))
                   if not item['archived'] and item.get('deadline') == queue_date
@@ -283,11 +288,19 @@ class Service:
                 'times': [item['time'] for item in subject_lessons],
                 'teacher': subject_lessons[0]['teacher'],
                 'room': subject_lessons[0]['room'],
+                'editable': datetime.now(ZoneInfo(APP_TIMEZONE)) < max(
+                    self._student_presentation_end(item) for item in subject_lessons),
                 'slotCount': len(reports),
                 'reports': sorted(reports, key=lambda item: (
                     item['position'] is None, item['position'] or 0, item['topicId']))
             })
         return result
+
+    @staticmethod
+    def _report_queue_enabled(queue_date, subject):
+        return LEGACY_REPORT_QUEUES_ENABLED or (
+            isinstance(queue_date, str) and isinstance(subject, str) and
+            (queue_date, subject) in REPORT_QUEUE_EXCEPTIONS)
 
     @staticmethod
     def _student_presentation_end(lesson):
@@ -533,7 +546,7 @@ class Service:
                     expected_occupant_id=expected_occupant_id)
                 return 'Запись сохранена.'
             if action in ('choose_presentation_position', 'leave_presentation_queue'):
-                if not LEGACY_REPORT_QUEUES_ENABLED:
+                if not self._report_queue_enabled(data.get('date'), data.get('subject')):
                     raise ActionError('Выбор очереди для докладов отключён. Порядок определяется номером темы.', 409)
                 if not current:
                     raise ActionError('Сначала заполните профиль.', 403)
@@ -548,6 +561,8 @@ class Service:
                                if item['topicId'] == topic_id and item['isMine']), None)
                 if not queue or not report:
                     raise ActionError('Вы не можете занять место в этой очереди.', 403)
+                if not queue['editable']:
+                    raise ActionError('Занятие уже закончилось. Очередь доступна только для просмотра.', 409)
                 if action == 'leave_presentation_queue':
                     changed = self.db.leave_presentation_queue(
                         queue_date, subject, topic_id, user_id)

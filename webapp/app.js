@@ -510,9 +510,8 @@ function renderToday() {
                 <div class="hub-card-top"><strong>${escapeHtml(item.kind)}</strong><span>Срок сегодня</span></div>
                 <h4>${escapeHtml(item.title)}</h4><p>${escapeHtml(item.details)}</p>
                 ${resourceButton(item.url, "Открыть материалы")}${renderAssignmentHubOptions(item.assignmentId)}</article>`).join("")}</div></section>` : "";
-    // Report-slot selection is paused; order comes from topic numbers instead.
-    // const queueSection = presentationQueues.length ? `<section class="hub-section"><h3>Очередь докладов</h3>
-    //     <div class="hub-list">${presentationQueues.map((queue, queueIndex) => renderPresentationQueue(queue, queueIndex)).join("")}</div></section>` : "";
+    const queueSection = presentationQueues.length ? `<section class="hub-section"><h3>Очередь выступлений</h3>
+        <div class="hub-list">${presentationQueues.map((queue, queueIndex) => renderPresentationQueue(queue, queueIndex)).join("")}</div></section>` : "";
     const nearestSection = `<section class="hub-section"><h3>Ближайшее</h3>
         <div class="hub-list">${nearest.length ? nearest.map(item => `<article class="hub-card nearby-item">
             <div class="hub-card-top"><strong>${escapeHtml(item.kind)}</strong><span>${escapeHtml(item.dateLabel)}</span></div>
@@ -526,7 +525,7 @@ function renderToday() {
             <div class="hub-card-top"><strong>${escapeHtml(item.subject)}</strong><span>${escapeHtml(item.date)} · ${escapeHtml(item.time)}</span></div>
             <p>${escapeHtml([item.teacher, item.room].filter(Boolean).join(" · "))}</p>
             ${renderStudentPresentationQueue(item.lessonId)}</article>`).join("")}</div></section>` : "";
-    replaceMarkupPreservingInputs(container, `${announcementSection}${lessonSection}${nearestSection}${additionalPresentationsSection}`);
+    replaceMarkupPreservingInputs(container, `${announcementSection}${lessonSection}${queueSection}${nearestSection}${additionalPresentationsSection}`);
 }
 
 function renderStudentPresentationQueue(lessonId) {
@@ -656,7 +655,7 @@ async function saveStudentPresentation(lessonId) {
         confirmOccupied, expectedOccupantId});
 }
 
-/* Paused legacy report-slot UI. Zolotukhin's lesson lists above remain active.
+// Report-slot queues are supplied by the server only for explicitly enabled lessons.
 function renderPresentationQueue(queue, queueIndex) {
     const positioned = new Map(queue.reports.filter(item => item.position).map(item => [item.position, item]));
     const mine = queue.reports.filter(item => item.isMine);
@@ -664,19 +663,21 @@ function renderPresentationQueue(queue, queueIndex) {
     const slots = Array.from({length: queue.slotCount}, (_, offset) => {
         const position = offset + 1;
         const report = positioned.get(position);
+        if (!report && !queue.editable) return "";
         if (!report) return `<button class="queue-slot empty" ${!mine.length || busy || !connected ? "disabled" : ""}
             onclick="chooseQueueSlot(${queueIndex}, ${position})"><b>${position}</b><span>Свободно</span></button>`;
         return `<div class="queue-slot occupied ${report.isMine ? "mine" : ""}"><b>${position}</b>
             <strong>${escapeHtml(report.title)}</strong>
             <span>${escapeHtml(report.owners.map(owner => owner.name).join(", "))}</span>
-            ${report.isMine ? `<button class="btn btn-secondary btn-small" onclick="leavePresentationQueue(${queueIndex}, ${report.topicId})">Освободить</button>` : ""}</div>`;
+            ${report.isMine && queue.editable ? `<button class="btn btn-secondary btn-small" onclick="leavePresentationQueue(${queueIndex}, ${report.topicId})">Освободить</button>` : ""}</div>`;
     }).join("");
     return `<article class="hub-card queue-card"><div class="hub-card-top"><strong>${escapeHtml(shortSubject(queue.subject))}</strong>
         <span>${escapeHtml(queue.times.join(", "))}</span></div>
         <p>${escapeHtml([queue.teacher, queue.room].filter(Boolean).join(" · "))}</p>
-        ${mine.length ? `<label class="form-label" for="queue-topic-${queueIndex}">Мой доклад</label>
+        <details class="report-presentation-queue" id="report-presentation-queue-${queueIndex}"><summary>${queue.editable ? "Выбрать место / посмотреть очередь" : "Посмотреть очередь"}</summary>
+        ${mine.length && queue.editable ? `<label class="form-label" for="queue-topic-${queueIndex}">Мой доклад</label>
         <select class="form-control queue-topic-select" id="queue-topic-${queueIndex}">${options}</select>` : ""}
-        <div class="queue-slots">${slots}</div></article>`;
+        <div class="queue-slots">${slots || '<p>В очереди нет записей.</p>'}</div></details></article>`;
 }
 
 async function chooseQueueSlot(queueIndex, position) {
@@ -693,7 +694,6 @@ async function leavePresentationQueue(queueIndex, topicId) {
     await performAction({action: "leave_presentation_queue", date: queue.date,
         subject: queue.subject, topicId});
 }
-*/
 
 function renderTopics() {
     const container = document.getElementById("topicsContainer");
