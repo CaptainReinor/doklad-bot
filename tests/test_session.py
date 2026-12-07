@@ -1,6 +1,11 @@
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
 from conftest import ADMIN, register
 
-from service import ENGLISH_SUBJECT
+from notifications import check_notifications, lesson_day_message, notification_html
+from service import ENGLISH_SUBJECT, SESSION_TYPES
 
 
 def test_session_is_shared_and_start_only_survives_edit(service):
@@ -18,3 +23,66 @@ def test_session_is_shared_and_start_only_survives_edit(service):
         service.perform(ADMIN, dict(data, action='update_lesson', lessonId=lesson['id'],
                                     url='https://example.org/session'))
         assert service.db.get_lesson(lesson['id'])['type'] == kind
+
+
+@pytest.mark.parametrize('kind', SESSION_TYPES)
+def test_session_message(kind):
+    tz = ZoneInfo('Europe/Moscow')
+    now = datetime(2026, 12, 8, 23, 30, tzinfo=tz)
+    lesson = dict(date='09.12.2026', time='00.30', type=kind, subject='А & Б',
+                  teacher='Иванов', room='СДО')
+    message = notification_html(lesson_day_message([lesson], now, tz))
+    assert message.startswith(kind + ' примерно через час')
+    assert 'Завтра, 00:30' in message and 'А &amp; Б' in message
+    assert 'СДО' in message and 'Ссылка' not in message
+    lesson['url'] = 'https://example.org/?a=1&b=2'
+    second = dict(lesson, type='Консультация', time='02.00')
+    message = notification_html(lesson_day_message([lesson, second], now + timedelta(minutes=25), tz))
+    assert 'через 35 мин.' in message and 'Консультация, 02:00' in message
+    assert message.count('<a href="https://example.org/?a=1&amp;b=2">') == 2
+    assert 'Подключиться к консультации' in message and 'к паре' not in message
+
+
+def test_private_catalog_and_state(service):
+    register(service, 1)
+    service.perform(ADMIN, dict(action='create_lesson', subject=ENGLISH_SUBJECT,
+                    type='Экзамен', date='09.12.2026', time='18:30', teacher='Иванов',
+                    room='СДО', url='https://example.org/private'))
+    for uid in (None, 99):
+        assert 'example.org/private' not in str(service.catalog(uid, public=True))
+    assert 'example.org/private' in str(service.catalog(1, public=True))
+    state = service.state(99)
+    assert not any(state[k] for k in ('assignmentOptions', 'studentPresentations',
+                                      'bookings', 'announcements', 'presentationQueues'))
+
+
+def test_opt_out_during_delivery(service):
+    for uid in (1, 2):
+        register(service, uid)
+        service.db.set_notification(uid, 'lessons', True)
+    sent = []
+
+    def deliver(uid, message):
+        sent.append(uid)
+        service.db.set_notification(3 - uid, 'lessons', False)
+
+    check_notifications(service, deliver, now=datetime(2026, 9, 5, 14))
+    assert len(sent) == 1
+
+
+def test_lesson_expires_while_delivering(service, monkeypatch):
+    import notifications
+
+    for uid in (1, 2):
+        register(service, uid)
+        service.db.set_notification(uid, 'lessons', True)
+    clock = [datetime(2026, 9, 5, 14, tzinfo=ZoneInfo('Europe/Moscow'))]
+    monkeypatch.setattr(notifications, 'study_now', lambda: clock[0])
+    sent = []
+
+    def deliver(uid, message):
+        sent.append(uid)
+        clock[0] += timedelta(hours=6)
+
+    check_notifications(service, deliver)
+    assert len(sent) == 1

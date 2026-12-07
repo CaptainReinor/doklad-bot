@@ -335,7 +335,7 @@ async function main() {
         await b.evaluate(() => switchTab('schedule'));
         const linkedLesson = b.locator('#scheduleContainer .schedule-card').filter({hasText:'31.12.2026'});
         assert.equal(await linkedLesson.count(), 1);
-        assert.equal(await linkedLesson.getByRole('link', {name:'Подключиться к паре'}).getAttribute('href'), 'https://example.edu/lesson/123');
+        assert.equal(await linkedLesson.getByRole('link', {name:'Ссылка на пару'}).getAttribute('href'), 'https://example.edu/lesson/123');
         assert.equal(await b.locator('#scheduleContainer .schedule-card').filter({hasText:'08.09.2026'}).getByRole('link', {name:/Подключиться/}).count(), 0);
         checks.push('Schedule is shared except for group-specific English; admin-created links stay attached to their lesson');
         const linkLabels = await pageFor(102);
@@ -353,6 +353,11 @@ async function main() {
         });
         assert.equal(await linkLabels.getByRole('link', {name:'Подключиться к паре'}).getAttribute('href'),
             'https://example.edu/lesson/today');
+        await linkLabels.evaluate(() => {
+            scheduleData[0].type = 'Зачёт с оценкой';
+            renderToday();
+        });
+        assert.equal(await linkLabels.getByRole('link', {name:'Подключиться к зачёту'}).count(), 1);
         await linkLabels.context().close();
         const todayIso = await admin.evaluate(() => studyToday().split('.').reverse().join('-'));
         await admin.locator('#newLesson-date').fill(todayIso);
@@ -421,9 +426,9 @@ async function main() {
         assert.equal(await b.locator('.notification-item').filter({hasText:'Общий список бронирований'}).count(), 0);
         assert.match(await b.locator('.notification-item').filter({hasText:'Темы докладов'}).textContent(),
             /Новые темы, изменения старых, напоминание за день до сдачи/);
-        assert.equal(await b.getByRole('checkbox', {name:'Напоминания о парах', exact:true}).isChecked(), false);
+        assert.equal(await b.getByRole('checkbox', {name:'Пары и сессия', exact:true}).isChecked(), false);
         assert.equal(await b.getByRole('checkbox', {name:'Объявления', exact:true}).isChecked(), true);
-        await b.locator('.notification-item').filter({hasText:'Напоминания о парах'}).locator('.slider').click();
+        await b.locator('.notification-item').filter({hasText:'Пары и сессия'}).locator('.slider').click();
         await b.waitForFunction(() => !busy);
         await b.locator('.notification-item').filter({hasText:'Домашние задания'}).locator('.slider').click();
         await b.waitForFunction(() => !busy);
@@ -431,7 +436,7 @@ async function main() {
         await b.locator('#scheduleContainer .schedule-card').first().waitFor({state:'attached'});
         await b.evaluate(() => switchTab('notifications'));
         assert.equal(await b.getByRole('checkbox', {name:'Домашние задания', exact:true}).isChecked(), false);
-        assert.equal(await b.getByRole('checkbox', {name:'Напоминания о парах', exact:true}).isChecked(), true);
+        assert.equal(await b.getByRole('checkbox', {name:'Пары и сессия', exact:true}).isChecked(), true);
         checks.push('Group-specific attendance preference and existing notification preferences survive reload');
 
         const preview = await pageFor(null, 320);

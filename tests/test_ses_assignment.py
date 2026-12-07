@@ -15,6 +15,7 @@ def add_assignment(service):
 
 
 def test_ses_options_attach_to_existing_homework_once_and_preserve_numbers(service):
+    register(service)
     assignment_id = add_assignment(service)
     assert service.state(1)['assignmentOptions'] == []
     with pytest.raises(ActionError) as error:
@@ -69,6 +70,7 @@ def test_ses_choice_is_shared_between_groups_and_each_student_has_one(service):
 
 
 def test_ses_options_follow_homework_lifecycle(service):
+    register(service)
     assignment_id = add_assignment(service)
     service.perform(ADMIN, {'action': 'attach_ses_options', 'assignmentId': assignment_id})
     service.perform(ADMIN, {'action': 'update_assignment', 'assignmentId': assignment_id,

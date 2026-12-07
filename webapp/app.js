@@ -198,6 +198,18 @@ function calendarTime(value, clock = "00.00") {
 }
 
 const sessionTypes = ["Консультация", "Зачёт", "Зачёт с оценкой", "Экзамен", "Защита курсового проекта"];
+function lessonLinkLabel(type, today) {
+    const forms = {
+        "Зачёт": ["зачёт", "зачёту"],
+        "Зачёт с оценкой": ["зачёт", "зачёту"],
+        "Экзамен": ["экзамен", "экзамену"],
+        "Консультация": ["консультацию", "консультации"],
+        "Защита курсового проекта": ["защиту", "защите"]
+    };
+    const [target, destination] = forms[type] || ["пару", "паре"];
+    return today ? "Подключиться к " + destination : "Ссылка на " + target;
+}
+
 function lessonTitle(item) {
     return sessionTypes.includes(item.type) ? item.type + ": " + item.subject : item.subject;
 }
@@ -509,7 +521,7 @@ function renderToday() {
         <div class="hub-list">${lessons.map(item => `<article class="hub-card today-lesson">
             <div class="hub-card-top"><strong>${escapeHtml(lessonTitle(item))}</strong><span>${escapeHtml(item.time)}</span></div>
             <p>${escapeHtml([item.teacher, item.room].filter(Boolean).join(" · ") || "Детали не указаны")}</p>
-            ${resourceButton(item.url, "Подключиться к паре")}${renderLessonReportNote(item, lessons)}${renderStudentPresentationQueue(item.id)}</article>`).join("")}
+            ${resourceButton(item.url, lessonLinkLabel(item.type, true))}${renderLessonReportNote(item, lessons)}${renderStudentPresentationQueue(item.id)}</article>`).join("")}
             ${deadlines.map(item => `<article class="hub-card today-deadline">
                 <div class="hub-card-top"><strong>${escapeHtml(item.kind)}</strong><span>Срок сегодня</span></div>
                 <h4>${escapeHtml(item.title)}</h4><p>${escapeHtml(item.details)}</p>
@@ -520,7 +532,7 @@ function renderToday() {
         <div class="hub-list">${nearest.length ? nearest.map(item => `<article class="hub-card nearby-item">
             <div class="hub-card-top"><strong>${escapeHtml(item.kind)}</strong><span>${escapeHtml(item.dateLabel)}</span></div>
             <h4>${escapeHtml(item.title)}</h4><p>${escapeHtml(item.details)}</p>${resourceButton(
-                item.url, item.lessonId ? "Ссылка на пару" : "Открыть материалы")}
+                item.url, item.lessonId ? lessonLinkLabel(item.kind, false) : "Открыть материалы")}
             ${renderAssignmentHubOptions(item.assignmentId)}
             ${item.lessonId ? renderStudentPresentationQueue(item.lessonId) : ""}
         </article>`).join("") : '<div class="empty-state compact">На ближайшие семь дней событий нет.</div>'}</div></section>`;
@@ -1271,7 +1283,7 @@ async function deleteLesson(lessonId) {
 const notificationTypes = [
     {id: "announcements", title: "Объявления", description: "Важные сообщения от администраторов."},
     {id: "assignments", title: "Домашние задания", description: "Новая домашка и напоминания за день до сдачи."},
-    {id: "lessons", title: "Напоминания о парах", description: "Одна сводка за день примерно за час до первой пары."},
+    {id: "lessons", title: "Пары и сессия", description: "Одно сообщение за час до первого события в расписании. Включает зачёты, экзамены, консультации и защиты."},
     {id: "attendance", title: "Отметки в СДО", description: "Напоминания об отметке у Кучиной О.В. в отдельные дни второй группы."},
     {id: "topics", title: "Темы докладов", description: "Новые темы, изменения старых, напоминание за день до сдачи."}
 ];
@@ -1824,7 +1836,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                         ${escapeHtml(item.subject)}
                     </div>
 
-                    ${nearest ? '<div class="next-lesson-label">Ближайшая пара</div>' : ""}
+                    ${nearest ? '<div class="next-lesson-label">Ближайшее</div>' : ""}
 
                     <div class="schedule-info">
 
@@ -1872,7 +1884,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
                     </div>
 
-                    ${item.url ? `<a class="btn btn-primary lesson-link-button" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">Подключиться к паре</a>` : ""}
+                    ${item.url ? `<a class="btn btn-primary lesson-link-button" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${lessonLinkLabel(item.type, todayLesson)}</a>` : ""}
 
                 </article>
             `;

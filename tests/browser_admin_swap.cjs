@@ -48,7 +48,7 @@ function auth(id) {
         await admin.evaluate(()=>switchTab('notifications'));
         assert.equal(await admin.locator('.notification-item').count(),4);
         assert.equal(await admin.getByRole('checkbox',{name:'Изменения расписания',exact:true}).count(),0);
-        assert.equal(await admin.getByRole('checkbox',{name:'Напоминания о парах',exact:true}).count(),1);
+        assert.equal(await admin.getByRole('checkbox',{name:'Пары и сессия',exact:true}).count(),1);
         await admin.evaluate(()=>switchTab('today'));
         const queue = admin.locator('.student-presentation').filter({has:admin.locator(`#presentation-swap-first-${lessonId}`)});
         await queue.locator(':scope > summary').click();

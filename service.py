@@ -233,9 +233,9 @@ class Service:
         return [topic for topic in topics
                 if topic['isCommon'] or topic['group'] == user['group_name']]
 
-    def visible_lessons(self, user_id=None, *, include_inactive=False):
+    def visible_lessons(self, user_id=None, *, include_inactive=False, personal=False):
         lessons = self.db.get_lessons(include_inactive=include_inactive)
-        if user_id is not None and self.is_admin(user_id):
+        if not personal and user_id is not None and self.is_admin(user_id):
             return lessons
         user = self.db.get_user(user_id) if user_id is not None else None
         group_name = user['group_name'] if user else None
@@ -372,6 +372,9 @@ class Service:
         result['topics'] = (self.visible_topics(user_id, include_inactive=True)
                             if public else self.topics())
         result['assignments'] = self.assignments()
+        if public and (user_id is None or (not self.is_admin(user_id) and not self.db.get_user(user_id))):
+            for key in ('schedule', 'topics', 'assignments'):
+                result[key] = [dict(item, url='') for item in result[key]]
         result['timezone'] = APP_TIMEZONE
         return result
 
@@ -385,6 +388,9 @@ class Service:
     def state(self, user_id, *, catalog_data=None):
         user, rows, settings = self.db.snapshot(user_id)
         is_admin = self.is_admin(user_id)
+        if not user and not is_admin:
+            return dict(user=None, bookings=[], notifications=settings, participants=0, isAdmin=False,
+                        assignmentOptions=[], announcements=[], studentPresentations=[], presentationQueues=[])
         all_topics = (catalog_data['topics'] if catalog_data is not None
                       else self.topics(include_inactive=True))
         if catalog_data is not None or is_admin:

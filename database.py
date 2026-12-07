@@ -1351,6 +1351,10 @@ class Database:
                 AND sent_at IS NULL AND claimed_at IS NULL""")
         return value
 
+    def wants_notification(self, user_id, kind):
+        with self.connection() as conn:
+            return bool(self._user(conn, user_id) and self._enabled(self._settings(conn, user_id), kind))
+
     def get_notification_settings(self, user_id):
         with self.connection() as conn:
             return self._settings(conn, user_id)

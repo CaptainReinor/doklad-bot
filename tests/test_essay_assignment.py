@@ -15,6 +15,7 @@ def create(service, subject, action):
 
 
 def test_essay_and_ses_lists_coexist_and_attach_is_idempotent(service):
+    register(service)
     ses = create(service, SES_SUBJECT, 'attach_ses_options')
     essay = create(service, SUBJECT, 'attach_essay_options')
     service.perform(ADMIN, {'action': 'attach_essay_options', 'assignmentId': essay})

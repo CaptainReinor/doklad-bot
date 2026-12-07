@@ -21,6 +21,15 @@ LEADING_ICON_RE = re.compile(
     r'^[ \t]*[\U0001F000-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF]+\ufe0f?\s*')
 
 
+SESSION_LINKS = {
+    'Зачёт': 'Подключиться к зачёту',
+    'Зачёт с оценкой': 'Подключиться к зачёту',
+    'Экзамен': 'Подключиться к экзамену',
+    'Консультация': 'Подключиться к консультации',
+    'Защита курсового проекта': 'Подключиться к защите',
+}
+
+
 def notification_html(message):
     """Hide technical URLs behind short Telegram HTML links."""
     lines = []
@@ -31,7 +40,9 @@ def notification_html(message):
             lines.append(html.escape(line))
             continue
         prefix, url = match.group('prefix'), match.group('url')
-        if 'Материалы:' in prefix:
+        if prefix.strip().rstrip(':') in SESSION_LINKS.values():
+            label, replacement = prefix.strip().rstrip(':'), ''
+        elif 'Материалы:' in prefix:
             label, replacement = 'Открыть материалы', ''
         elif 'Подробнее:' in prefix:
             label, replacement = 'Подробнее', ''
@@ -110,8 +121,9 @@ def lesson_start(lesson, timezone):
 def lesson_day_message(lessons, now, timezone):
     first_start = lesson_start(lessons[0], timezone)
     minutes = max(1, math.ceil((first_start - now).total_seconds() / 60))
-    heading = ('Занятия начнутся примерно через час' if minutes >= 55
-               else f'Занятия начнутся через {minutes} мин.')
+    delay = 'примерно через час' if 55 <= minutes <= 60 else f'через {minutes} мин.'
+    first = lessons[0].get('type')
+    heading = f"{first if first in SESSION_LINKS else 'Пара'} {delay}"
     lesson_date = first_start.date()
     if lesson_date == now.date():
         day = 'Сегодня'
@@ -119,18 +131,19 @@ def lesson_day_message(lessons, now, timezone):
         day = 'Завтра'
     else:
         day = first_start.strftime('%d.%m.%Y')
-    rows = []
-    for index, lesson in enumerate(lessons, 1):
+    rows = [heading]
+    for index, lesson in enumerate(lessons):
         start = lesson_start(lesson, timezone).strftime('%H:%M')
-        link = lesson.get('url') or 'не указана'
-        label = lesson.get('type', '')
-        prefix = f'{label}: ' if label and label not in ('Л', 'ПЗ') else ''
-        rows.append(
-            f"{index}. {start} — {prefix}{lesson['subject']}\n"
-            f"Преподаватель: {lesson['teacher']}\n"
-            f"Ссылка: {link}"
-        )
-    return f"{heading}\n{day}\n\n" + '\n\n'.join(rows)
+        kind = lesson.get('type')
+        title = kind if kind in SESSION_LINKS else 'Пара'
+        lines = [f'{day}, {start}' if not index else f'{title}, {start}', lesson['subject']]
+        lines.extend(value for value in (lesson.get('teacher'), lesson.get('room')) if value)
+        if lesson.get('url'):
+            lines.append(f"{SESSION_LINKS.get(kind, 'Ссылка')}: {lesson['url']}")
+        rows.append('\n'.join(lines))
+    if any(item.get('type') in SESSION_LINKS for item in lessons):
+        rows.append('Время сессии указано по группе МН-4-25-01.')
+    return '\n\n'.join(rows)
 
 
 def study_now():
@@ -158,8 +171,10 @@ def check_notifications(service, send_message, *, now=None):
             service.db.enqueue_notification('attendance', attendance_message(attendance),
                 f'attendance:{today}', {user['user_id'] for user in users if user['group_name'] == ATTENDANCE_GROUP})
     for user in users:
+        if not service.db.wants_notification(user['user_id'], 'lessons'):
+            continue
         lessons_by_day = {}
-        for lesson in service.visible_lessons(user['user_id']):
+        for lesson in service.visible_lessons(user['user_id'], personal=True):
             start = lesson_start(lesson, timezone)
             if start is None or start <= now:
                 continue
@@ -207,20 +222,6 @@ def check_notifications(service, send_message, *, now=None):
                 service.db.defer_notification(job, remind_at.timestamp())
                 continue
             job['message'] = attendance_message(current)
-        if job['event_key'].startswith('lesson-day:'):
-            lesson_date = job['event_key'].split(':', 1)[1]
-            lessons = [lesson for lesson in service.visible_lessons(job['user_id'])
-                       if lesson['date'] == lesson_date and
-                       (start := lesson_start(lesson, timezone)) is not None and start > now]
-            lessons.sort(key=lambda item: lesson_start(item, timezone))
-            if not lessons:
-                service.db.finish_notification(job, success=True, now=now.timestamp())
-                continue
-            first_start = lesson_start(lessons[0], timezone)
-            if first_start - now > timedelta(hours=1):
-                service.db.defer_notification(job, (first_start - timedelta(hours=1)).timestamp())
-                continue
-            job['message'] = lesson_day_message(lessons, now, timezone)
         if job['event_key'].startswith('assignment-added:'):
             try:
                 assignment_id = int(job['event_key'].split(':', 1)[1])
@@ -269,6 +270,21 @@ def check_notifications(service, send_message, *, now=None):
 
     for job in direct_jobs:
         try:
+            if job['event_key'].startswith('lesson-day:'):
+                delivery_now = now if fixed_clock else study_now()
+                lesson_date = job['event_key'].split(':', 1)[1]
+                lessons = [lesson for lesson in service.visible_lessons(job['user_id'], personal=True)
+                           if lesson['date'] == lesson_date and
+                           (start := lesson_start(lesson, timezone)) is not None and start > delivery_now]
+                lessons.sort(key=lambda item: lesson_start(item, timezone))
+                if not lessons:
+                    service.db.finish_notification(job, success=True, now=delivery_now.timestamp())
+                    continue
+                first_start = lesson_start(lessons[0], timezone)
+                if first_start - delivery_now > timedelta(hours=1):
+                    service.db.defer_notification(job, (first_start - timedelta(hours=1)).timestamp())
+                    continue
+                job['message'] = lesson_day_message(lessons, delivery_now, timezone)
             if job['kind'] == 'attendance':
                 # Read eligibility again immediately before the external send.
                 delivery_now = now if fixed_clock else study_now()
@@ -287,7 +303,8 @@ def check_notifications(service, send_message, *, now=None):
                     service.db.defer_notification(job, remind_at.timestamp())
                     continue
                 job['message'] = attendance_message(current)
-            send_message(job['user_id'], job['message'])
+            if service.db.wants_notification(job['user_id'], job['kind']):
+                send_message(job['user_id'], job['message'])
         except Exception as exc:
             logger.warning('Notification delivery failed (%s); it will be retried.', type(exc).__name__)
             service.db.finish_notification(job, success=False, now=now.timestamp())
@@ -304,7 +321,8 @@ def check_notifications(service, send_message, *, now=None):
         kinds = {kind for entry in merged.values() for kind in entry['kinds']}
         message = topic_notification_message([entry['topic'] for entry in merged.values()], kinds)
         try:
-            send_message(user_id, message)
+            if service.db.wants_notification(user_id, 'topics'):
+                send_message(user_id, message)
         except Exception as exc:
             logger.warning('Notification delivery failed (%s); it will be retried.', type(exc).__name__)
             for job, _, _ in batch:
