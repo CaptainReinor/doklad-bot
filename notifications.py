@@ -123,8 +123,10 @@ def lesson_day_message(lessons, now, timezone):
     for index, lesson in enumerate(lessons, 1):
         start = lesson_start(lesson, timezone).strftime('%H:%M')
         link = lesson.get('url') or 'не указана'
+        label = lesson.get('type', '')
+        prefix = f'{label}: ' if label and label not in ('Л', 'ПЗ') else ''
         rows.append(
-            f"{index}. {start} — {lesson['subject']}\n"
+            f"{index}. {start} — {prefix}{lesson['subject']}\n"
             f"Преподаватель: {lesson['teacher']}\n"
             f"Ссылка: {link}"
         )

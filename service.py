@@ -15,6 +15,7 @@ from settings import ADMIN_IDS, APP_TIMEZONE
 from topic_notifications import topic_notification_message
 
 ALLOWED_GROUPS = ('МН-4-25-01', 'МН-4-25-02')
+SESSION_TYPES = ('Консультация', 'Зачёт', 'Зачёт с оценкой', 'Экзамен', 'Защита курсового проекта')
 ENGLISH_SUBJECT = 'Иностранный язык профессиональных коммуникаций'
 # Keep the old report-slot implementation and its data available for a future return.
 # Lesson-specific Zolotukhin lists use student_presentations and are independent.
@@ -115,32 +116,38 @@ class Service:
         raw_time = data.get('time')
         if not isinstance(raw_time, str):
             raise ActionError('Укажите время в формате 18.30–19.50.')
-        match = re.fullmatch(r'\s*(\d{1,2})[.:](\d{2})\s*[-–—]\s*(\d{1,2})[.:](\d{2})\s*',
-                             raw_time or '')
-        if not match:
+        lesson_type = clean_text(data.get('type'), 'тип занятия', 1, 40)
+        if lesson_type.upper() in ('Л', 'ПЗ'):
+            lesson_type = lesson_type.upper()
+        if lesson_type not in ('Л', 'ПЗ', *SESSION_TYPES):
+            raise ActionError('Выберите тип занятия.')
+        parts = re.split(r'[-–—]', raw_time.strip())
+        if len(parts) != 2 and not (len(parts) == 1 and lesson_type in SESSION_TYPES):
             raise ActionError('Укажите время в формате 18.30–19.50.')
-        start_hour, start_minute, end_hour, end_minute = map(int, match.groups())
-        if (start_hour > 23 or end_hour > 23 or start_minute > 59 or end_minute > 59 or
-                (start_hour, start_minute) >= (end_hour, end_minute)):
+        times = []
+        for part in parts:
+            match = re.fullmatch(r'([01]?[0-9]|2[0-3])[.:]([0-5][0-9])', part.strip())
+            if not match:
+                raise ActionError('Проверьте время начала и окончания занятия.')
+            times.append(f'{int(match[1]):02d}.{match[2]}')
+        if len(times) == 2 and times[0] >= times[1]:
             raise ActionError('Проверьте время начала и окончания занятия.')
-        lesson_type = clean_text(data.get('type'), 'тип занятия', 1, 20).upper()
-        if lesson_type not in ('Л', 'ПЗ'):
-            raise ActionError('Тип занятия должен быть «Л» или «ПЗ».')
         day_names = ('Пн.', 'Вт.', 'Ср.', 'Чт.', 'Пт.', 'Сб.', 'Вс.')
         meeting_url = Service._optional_url(data.get('url', ''), 'пару')
         subject = clean_text(data.get('subject'), 'название дисциплины', 3, 200)
-        if subject == ENGLISH_SUBJECT and not data.get('group'):
+        separate = subject == ENGLISH_SUBJECT and lesson_type not in SESSION_TYPES
+        if separate and not data.get('group'):
             raise ActionError('Выберите группу для занятия по английскому.')
         return {
             'date': value,
             'day': day_names[lesson_date.weekday()],
-            'time': f'{start_hour:02d}.{start_minute:02d}–{end_hour:02d}.{end_minute:02d}',
+            'time': '–'.join(times),
             'type': lesson_type,
             'subject': subject,
             'teacher': clean_text(data.get('teacher'), 'преподавателя', 2, 100),
             'room': clean_text(data.get('room'), 'аудиторию', 1, 100),
             # Only professional English has separate timetables for the two groups.
-            'group': clean_group(data.get('group')) if subject == ENGLISH_SUBJECT else '',
+            'group': clean_group(data.get('group')) if separate else '',
             'url': meeting_url
         }
 
@@ -233,7 +240,7 @@ class Service:
         user = self.db.get_user(user_id) if user_id is not None else None
         group_name = user['group_name'] if user else None
         return [lesson for lesson in lessons
-                if lesson['subject'] != ENGLISH_SUBJECT or lesson['group'] == group_name]
+                if lesson['type'] in SESSION_TYPES or lesson['subject'] != ENGLISH_SUBJECT or lesson['group'] == group_name]
 
     def find_topic(self, topic_id, *, include_inactive=False):
         for topic in self.topics(include_inactive=include_inactive):
@@ -314,7 +321,7 @@ class Service:
 
     @staticmethod
     def _is_student_presentation_lesson(lesson):
-        return (lesson.get('subject') in STUDENT_PRESENTATION_SUBJECTS and
+        return (lesson.get('type') not in SESSION_TYPES and lesson.get('subject') in STUDENT_PRESENTATION_SUBJECTS and
                 'золотухин' in (lesson.get('teacher') or '').casefold())
 
     def student_presentations(self, user_id, *, lessons=None, now=None):

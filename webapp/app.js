@@ -197,8 +197,12 @@ function calendarTime(value, clock = "00.00") {
     return Date.UTC(year, month - 1, day, hour || 0, minute || 0);
 }
 
+const sessionTypes = ["Консультация", "Зачёт", "Зачёт с оценкой", "Экзамен", "Защита курсового проекта"];
+function lessonTitle(item) {
+    return sessionTypes.includes(item.type) ? item.type + ": " + item.subject : item.subject;
+}
 function lessonStart(item) { return calendarTime(item.date, item.time.split(/[–—-]/)[0]); }
-function lessonEnd(item) { return calendarTime(item.date, item.time.split(/[–—-]/).slice(-1)[0]); }
+function lessonEnd(item) { return calendarTime(item.date, item.time.split(/[–—-]/)[1] || "23.59"); }
 
 function studyNow() {
     const parts = new Intl.DateTimeFormat("en-GB", {
@@ -426,7 +430,7 @@ function nearestEvents() {
     scheduleData.forEach(lesson => {
         const when = lessonStart(lesson);
         if (calendarTime(lesson.date) > start && when <= end) events.push({
-            kind: "Пара", title: lesson.subject, lessonId: lesson.id,
+            kind: sessionTypes.includes(lesson.type) ? lesson.type : "Пара", title: lesson.subject, lessonId: lesson.id,
             dateLabel: lesson.date, details: `${lesson.time}${lesson.teacher ? ` · ${lesson.teacher}` : ""}`,
             when, url: lesson.url || ""
         });
@@ -503,7 +507,7 @@ function renderToday() {
             ${resourceButton(item.url, "Открыть")}</article>`).join("")}</div></section>` : "";
     const lessonSection = lessons.length || deadlines.length ? `<section class="hub-section"><h3>Сегодня</h3>
         <div class="hub-list">${lessons.map(item => `<article class="hub-card today-lesson">
-            <div class="hub-card-top"><strong>${escapeHtml(item.subject)}</strong><span>${escapeHtml(item.time)}</span></div>
+            <div class="hub-card-top"><strong>${escapeHtml(lessonTitle(item))}</strong><span>${escapeHtml(item.time)}</span></div>
             <p>${escapeHtml([item.teacher, item.room].filter(Boolean).join(" · ") || "Детали не указаны")}</p>
             ${resourceButton(item.url, "Подключиться к паре")}${renderLessonReportNote(item, lessons)}${renderStudentPresentationQueue(item.id)}</article>`).join("")}
             ${deadlines.map(item => `<article class="hub-card today-deadline">
@@ -516,7 +520,7 @@ function renderToday() {
         <div class="hub-list">${nearest.length ? nearest.map(item => `<article class="hub-card nearby-item">
             <div class="hub-card-top"><strong>${escapeHtml(item.kind)}</strong><span>${escapeHtml(item.dateLabel)}</span></div>
             <h4>${escapeHtml(item.title)}</h4><p>${escapeHtml(item.details)}</p>${resourceButton(
-                item.url, item.kind === "Пара" ? "Ссылка на пару" : "Открыть материалы")}
+                item.url, item.lessonId ? "Ссылка на пару" : "Открыть материалы")}
             ${renderAssignmentHubOptions(item.assignmentId)}
             ${item.lessonId ? renderStudentPresentationQueue(item.lessonId) : ""}
         </article>`).join("") : '<div class="empty-state compact">На ближайшие семь дней событий нет.</div>'}</div></section>`;
@@ -1155,8 +1159,8 @@ async function removeBooking(bookingId) {
 }
 
 function lessonTimeParts(value) {
-    const parts = (value || "").match(/(\d{2})[.:](\d{2}).*?(\d{2})[.:](\d{2})/);
-    return parts ? [`${parts[1]}:${parts[2]}`, `${parts[3]}:${parts[4]}`] : ["", ""];
+    const parts = (value || "").match(/[0-9]{2}[.:][0-9]{2}/g) || [];
+    return [0, 1].map(i => (parts[i] || "").replace(".", ":"));
 }
 
 function fillTeacherFromSubject(prefix) {
@@ -1172,7 +1176,7 @@ function syncLessonGroup(prefix) {
     const subject = document.getElementById(`${prefix}-subject`)?.value.trim();
     const select = document.getElementById(`${prefix}-group`);
     if (!select) return;
-    const separated = subject === ENGLISH_SUBJECT;
+    const separated = subject === ENGLISH_SUBJECT && !sessionTypes.includes(document.getElementById(prefix + "-type")?.value);
     select.disabled = !separated;
     if (!separated) select.value = "";
     else if (!select.value) select.value = "МН-4-25-01";
@@ -1190,9 +1194,9 @@ function lessonFields(prefix, lesson = {}) {
         <div><label class="form-label" for="${prefix}-date">Дата</label><input class="form-control" type="date" id="${prefix}-date" value="${dateInputValue(lesson.date)}"></div>
         <div><label class="form-label" for="${prefix}-start">Начало</label><input class="form-control" type="time" id="${prefix}-start" value="${start}"></div>
         <div><label class="form-label" for="${prefix}-end">Окончание</label><input class="form-control" type="time" id="${prefix}-end" value="${end}"></div>
-        <div><label class="form-label" for="${prefix}-type">Тип</label><select class="form-control" id="${prefix}-type"><option ${lesson.type === "Л" ? "selected" : ""}>Л</option><option ${lesson.type === "ПЗ" ? "selected" : ""}>ПЗ</option></select></div>
+        <div><label class="form-label" for="${prefix}-type">Тип</label><select class="form-control" id="${prefix}-type" onchange="syncLessonGroup('${prefix}')">${["Л","ПЗ",...sessionTypes].map(t => `<option ${lesson.type === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>
         <div class="wide"><label class="form-label" for="${prefix}-subject">Дисциплина</label><input class="form-control" id="${prefix}-subject" list="scheduleSubjectSuggestions" maxlength="200" value="${escapeHtml(lesson.subject || "")}" placeholder="Выберите или введите дисциплину" oninput="fillTeacherFromSubject('${prefix}')"></div>
-        <div><label class="form-label" for="${prefix}-group">Группа</label><select class="form-control" id="${prefix}-group" ${lesson.subject === ENGLISH_SUBJECT ? "" : "disabled"}>${lessonGroupOptions(lesson.group || "")}</select></div>
+        <div><label class="form-label" for="${prefix}-group">Группа</label><select class="form-control" id="${prefix}-group" ${lesson.subject === ENGLISH_SUBJECT && !sessionTypes.includes(lesson.type) ? "" : "disabled"}>${lessonGroupOptions(lesson.group || "")}</select></div>
         <div><label class="form-label" for="${prefix}-teacher">Преподаватель</label><input class="form-control" id="${prefix}-teacher" maxlength="100" value="${escapeHtml(lesson.teacher || "")}"></div>
         <div><label class="form-label" for="${prefix}-room">Аудитория</label><input class="form-control" id="${prefix}-room" maxlength="100" value="${escapeHtml(lesson.room || "")}"></div>
         <div class="wide"><label class="form-label" for="${prefix}-url">Ссылка, необязательно</label><input class="form-control" type="url" id="${prefix}-url" maxlength="1000" placeholder="https://..." value="${escapeHtml(lesson.url || "")}"></div>
@@ -1202,7 +1206,7 @@ function lessonFields(prefix, lesson = {}) {
 function lessonPayload(prefix) {
     const start = document.getElementById(`${prefix}-start`).value;
     const end = document.getElementById(`${prefix}-end`).value;
-    return {date: apiDate(document.getElementById(`${prefix}-date`).value), time: `${start}–${end}`,
+    return {date: apiDate(document.getElementById(`${prefix}-date`).value), time: end ? start + "–" + end : start,
         type: document.getElementById(`${prefix}-type`).value,
         subject: document.getElementById(`${prefix}-subject`).value.trim(),
         group: document.getElementById(`${prefix}-group`).value,
@@ -1235,7 +1239,7 @@ function renderScheduleEditor() {
         <h4>Добавить занятие</h4>${lessonFields("newLesson")}
         <button class="btn btn-primary" onclick="createLesson()">Добавить занятие</button>
         <div class="admin-records">${lessons.map(lesson => `<details class="admin-record ${lesson.active ? "" : "archived"}">
-            <summary>${escapeHtml(lesson.date)} · ${escapeHtml(lesson.time)} · ${escapeHtml(lesson.subject)} ${lesson.active ? "" : "(архив)"}</summary>
+            <summary>${escapeHtml(lesson.date)} · ${escapeHtml(lesson.time)} · ${escapeHtml(lessonTitle(lesson))} ${lesson.active ? "" : "(архив)"}</summary>
             ${lessonFields(`lesson-${lesson.id}`, lesson)}
             <div class="admin-actions">
                 <button class="btn btn-outline" onclick="saveLesson(${lesson.id})">Сохранить</button>
