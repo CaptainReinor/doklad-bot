@@ -32,13 +32,16 @@ def test_session_message(kind):
     lesson = dict(date='09.12.2026', time='00.30', type=kind, subject='А & Б',
                   teacher='Иванов', room='СДО')
     message = notification_html(lesson_day_message([lesson], now, tz))
-    assert message.startswith(kind + ' примерно через час')
-    assert 'Завтра, 00:30' in message and 'А &amp; Б' in message
-    assert 'СДО' in message and 'Ссылка' not in message
+    assert message == f'Завтра, {kind}, 00:30\nА &amp; Б\nИванов'
+    today = now + timedelta(minutes=40)
+    for room in ('СДО РАНХиГС', 'сдо', ''):
+        text = lesson_day_message([dict(lesson, room=room)], today, tz)
+        assert text == f'{kind}, 00:30\nА & Б\nИванов'
+    assert 'Ауд. 305' in lesson_day_message([dict(lesson, room='305')], today, tz)
     lesson['url'] = 'https://example.org/?a=1&b=2'
     second = dict(lesson, type='Консультация', time='02.00')
     message = notification_html(lesson_day_message([lesson, second], now + timedelta(minutes=25), tz))
-    assert 'через 35 мин.' in message and 'Консультация, 02:00' in message
+    assert 'Консультация, 02:00' in message
     assert message.count('<a href="https://example.org/?a=1&amp;b=2">') == 2
     assert 'Подключиться к консультации' in message and 'к паре' not in message
 

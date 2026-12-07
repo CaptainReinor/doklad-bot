@@ -1,7 +1,6 @@
 """Persistent notifications; calendar dates are evaluated in the study timezone."""
 import html
 import logging
-import math
 import re
 import threading
 from datetime import date, datetime, timedelta
@@ -119,30 +118,23 @@ def lesson_start(lesson, timezone):
 
 
 def lesson_day_message(lessons, now, timezone):
-    first_start = lesson_start(lessons[0], timezone)
-    minutes = max(1, math.ceil((first_start - now).total_seconds() / 60))
-    delay = 'примерно через час' if 55 <= minutes <= 60 else f'через {minutes} мин.'
-    first = lessons[0].get('type')
-    heading = f"{first if first in SESSION_LINKS else 'Пара'} {delay}"
-    lesson_date = first_start.date()
-    if lesson_date == now.date():
-        day = 'Сегодня'
-    elif lesson_date == now.date() + timedelta(days=1):
-        day = 'Завтра'
-    else:
-        day = first_start.strftime('%d.%m.%Y')
-    rows = [heading]
-    for index, lesson in enumerate(lessons):
-        start = lesson_start(lesson, timezone).strftime('%H:%M')
+    rows = []
+    for lesson in lessons:
+        start = lesson_start(lesson, timezone)
+        day = ''
+        if start.date() != now.date():
+            day = 'Завтра, ' if start.date() == now.date() + timedelta(days=1) else start.strftime('%d.%m, ')
         kind = lesson.get('type')
-        title = kind if kind in SESSION_LINKS else 'Пара'
-        lines = [f'{day}, {start}' if not index else f'{title}, {start}', lesson['subject']]
-        lines.extend(value for value in (lesson.get('teacher'), lesson.get('room')) if value)
+        title = kind if kind in SESSION_LINKS else {'Л': 'Лекция', 'ПЗ': 'Практика'}.get(kind, 'Пара')
+        lines = [f'{day}{title}, {start:%H:%M}', lesson['subject']]
+        if lesson.get('teacher'):
+            lines.append(lesson['teacher'])
+        room = (lesson.get('room') or '').strip()
+        if room and not re.fullmatch(r'СДО(?:\s+РАНХиГС)?', room, re.IGNORECASE):
+            lines.append(f'Ауд. {room}' if room.isdigit() else room)
         if lesson.get('url'):
             lines.append(f"{SESSION_LINKS.get(kind, 'Ссылка')}: {lesson['url']}")
         rows.append('\n'.join(lines))
-    if any(item.get('type') in SESSION_LINKS for item in lessons):
-        rows.append('Время сессии указано по группе МН-4-25-01.')
     return '\n\n'.join(rows)
 
 
