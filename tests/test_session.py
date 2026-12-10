@@ -89,3 +89,14 @@ def test_lesson_expires_while_delivering(service, monkeypatch):
 
     check_notifications(service, deliver)
     assert len(sent) == 1
+
+
+def test_defense_signup_is_scoped_and_closes_at_midnight(service):
+    lesson = dict(id=50, date='10.12.2026', time='18.30', type='Защита курсового проекта',
+                  subject='Управление программами и портфелями проектов', teacher='Суслов', room='СДО')
+    lessons = [lesson, dict(lesson, id=51, date='11.12.2026'), dict(lesson, id=52, type='Экзамен')]
+    now = datetime(2026, 12, 10, 23, 59)
+    queue, = service.student_presentations(ADMIN, lessons=lessons, now=now)
+    assert queue['lessonId'] == 50 and queue['editable'] and queue['canSwap']
+    assert not service.student_presentations(1, lessons=lessons, now=now)[0]['canSwap']
+    assert not service.student_presentations(1, lessons=lessons, now=now + timedelta(minutes=1))

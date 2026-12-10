@@ -30,6 +30,16 @@ STUDENT_PRESENTATION_SUBJECTS = frozenset({
 })
 
 
+def is_course_defense_queue(lesson):
+    return (lesson.get('date') == '10.12.2026'
+            and lesson.get('type') == 'Защита курсового проекта'
+            and lesson.get('subject') == 'Управление программами и портфелями проектов')
+
+
+def allows_admin_reordering(lesson):
+    return lesson.get('subject') == 'Управление бизнес-процессами' or is_course_defense_queue(lesson)
+
+
 class ActionError(ValueError):
     def __init__(self, message, status=400):
         super().__init__(message)
@@ -312,6 +322,10 @@ class Service:
     @staticmethod
     def _student_presentation_end(lesson):
         times = re.findall(r'\d{1,2}[.:]\d{2}', lesson.get('time', ''))
+        if len(times) == 1 and is_course_defense_queue(lesson):
+            # No end time was published. Keep signup open through the defense day.
+            day = datetime.strptime(lesson['date'], '%d.%m.%Y')
+            return day.replace(tzinfo=ZoneInfo(APP_TIMEZONE)) + timedelta(days=1)
         if len(times) < 2:
             raise ValueError('В расписании указано некорректное время пары.')
         lesson_day = datetime.strptime(lesson['date'], '%d.%m.%Y').date()
@@ -321,6 +335,8 @@ class Service:
 
     @staticmethod
     def _is_student_presentation_lesson(lesson):
+        if is_course_defense_queue(lesson):
+            return True
         return (lesson.get('type') not in SESSION_TYPES and lesson.get('subject') in STUDENT_PRESENTATION_SUBJECTS and
                 'золотухин' in (lesson.get('teacher') or '').casefold())
 
@@ -362,7 +378,7 @@ class Service:
                 'entries': entries,
                 'slotCount': max(20, max((item['position'] for item in entries), default=0) + 1),
                 'editable': now < self._student_presentation_end(lesson),
-                'canSwap': self.is_admin(user_id) and lesson['subject'] == 'Управление бизнес-процессами',
+                'canSwap': self.is_admin(user_id) and allows_admin_reordering(lesson),
             })
         return result
 
@@ -512,7 +528,7 @@ class Service:
                     raise ActionError('Выберите другое место.')
                 lesson = next((item for item in self.visible_lessons(user_id)
                                if item['id'] == lesson_id and
-                               item['subject'] == 'Управление бизнес-процессами' and
+                               allows_admin_reordering(item) and
                                self._is_student_presentation_lesson(item)), None)
                 if not lesson:
                     raise ActionError('Пара не найдена.')
