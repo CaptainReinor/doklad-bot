@@ -181,6 +181,9 @@ class Database:
             # NULL preserves automatic lists for lessons created before the switch existed.
             if 'speaker_queue' not in {r['name'] for r in conn.execute('PRAGMA table_info(lessons)')}:
                 conn.execute('ALTER TABLE lessons ADD COLUMN speaker_queue INTEGER CHECK (speaker_queue IN (0,1))')
+            if 'topic_required' not in {r['name'] for r in conn.execute('PRAGMA table_info(lessons)')}:
+                conn.execute('ALTER TABLE lessons ADD COLUMN topic_required INTEGER NOT NULL DEFAULT 1 '
+                             'CHECK (topic_required IN (0,1))')
             conn.executemany('''INSERT OR IGNORE INTO lessons
                 (id, lesson_date, day_name, lesson_time, lesson_type, subject, teacher,
                  room, group_name, meeting_url, active, deleted, created_at, updated_at)
@@ -795,6 +798,7 @@ class Database:
             'id': row['id'], 'date': row['lesson_date'], 'day': row['day_name'],
             'time': row['lesson_time'], 'type': row['lesson_type'], 'subject': row['subject'],
             'teacher': row['teacher'], 'room': row['room'], 'group': row['group_name'],
+            'topicRequired': bool(row['topic_required']),
             'speakerQueue': None if row['speaker_queue'] is None else bool(row['speaker_queue']),
             'url': row['meeting_url'], 'active': bool(row['active'])
         }
@@ -847,10 +851,11 @@ class Database:
             now = timestamp()
             cursor = conn.execute('''INSERT INTO lessons
                 (lesson_date, day_name, lesson_time, lesson_type, subject, teacher, room,
-                 group_name, meeting_url, speaker_queue, active, deleted, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)''',
+                 group_name, meeting_url, speaker_queue, topic_required, active, deleted, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)''',
                 (lesson['date'], lesson['day'], lesson['time'], lesson['type'], lesson['subject'],
-                 lesson['teacher'], lesson['room'], lesson['group'], lesson['url'], lesson.get('speakerQueue'), now, now))
+                 lesson['teacher'], lesson['room'], lesson['group'], lesson['url'], lesson.get('speakerQueue'),
+                 lesson.get('topicRequired', True), now, now))
             return self._lesson(conn, cursor.lastrowid)
 
     def update_lesson(self, lesson_id, lesson):
@@ -860,10 +865,11 @@ class Database:
                 raise ValueError('Занятие не найдено.')
             conn.execute('''UPDATE lessons SET lesson_date=?, day_name=?, lesson_time=?, lesson_type=?,
                 subject=?, teacher=?, room=?, group_name=?, meeting_url=?,
-                speaker_queue=COALESCE(?, speaker_queue), updated_at=? WHERE id=?''',
+                speaker_queue=COALESCE(?, speaker_queue), topic_required=COALESCE(?, topic_required),
+                updated_at=? WHERE id=?''',
                 (lesson['date'], lesson['day'], lesson['time'], lesson['type'], lesson['subject'],
                  lesson['teacher'], lesson['room'], lesson['group'], lesson['url'], lesson.get('speakerQueue'),
-                 timestamp(), lesson_id))
+                 lesson.get('topicRequired'), timestamp(), lesson_id))
             return self._lesson(conn, lesson_id)
 
     def set_lesson_active(self, lesson_id, active):
@@ -941,6 +947,11 @@ class Database:
             with self.connection() as conn:
                 conn.execute('BEGIN IMMEDIATE')
                 self._check_queue_open(conn, lesson_id)
+                if not topic:
+                    if conn.execute('SELECT topic_required FROM lessons WHERE id=?', (lesson_id,)).fetchone()[0]:
+                        raise BookingConflict('Укажите тему выступления.')
+                    # The unique index covers all entries. A control character cannot occur in a validated title.
+                    topic_key = f'\x1f{user_id}'
                 duplicate = conn.execute('''SELECT user_id FROM student_presentations
                     WHERE lesson_id=? AND topic_key=? AND user_id<>?''',
                                          (lesson_id, topic_key, user_id)).fetchone()

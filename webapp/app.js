@@ -566,12 +566,12 @@ function renderStudentPresentationQueue(lessonId) {
             const entry = occupied.get(position);
             return entry
                 ? `<li class="student-presentation-place occupied ${entry.isMine ? "mine" : ""}">
-                    <b>${position}</b><div><strong>${escapeHtml(entry.name)}</strong><span>${escapeHtml(entry.topic)}</span></div></li>`
+                    <b>${position}</b><div><strong>${escapeHtml(entry.name)}</strong>${entry.topic ? `<span>${escapeHtml(entry.topic)}</span>` : ""}</div></li>`
                 : `<li class="student-presentation-place empty"><b>${position}</b><span>Свободно</span></li>`;
         }).join("")
         : entries.slice(0, visibleCount).map(entry =>
             `<li class="student-presentation-place occupied ${entry.isMine ? "mine" : ""}">
-                <b>${entry.position}</b><div><strong>${escapeHtml(entry.name)}</strong><span>${escapeHtml(entry.topic)}</span></div></li>`
+                <b>${entry.position}</b><div><strong>${escapeHtml(entry.name)}</strong>${entry.topic ? `<span>${escapeHtml(entry.topic)}</span>` : ""}</div></li>`
         ).join("");
     const options = Array.from({length: queue.slotCount}, (_, index) => {
         const position = index + 1;
@@ -608,12 +608,12 @@ function renderStudentPresentationQueue(lessonId) {
         ${queue.editable ? `<div class="student-presentation-form">
             <label class="form-label" for="student-presentation-topic-${lessonId}">Тема</label>
             <input class="form-control" id="student-presentation-topic-${lessonId}" maxlength="200"
-                placeholder="Тема выступления" value="${escapeHtml(own?.topic || "")}">
+                placeholder="${queue.topicRequired === false ? "Необязательно" : "Тема выступления"}" ${queue.topicRequired === false ? "" : "required"} value="${escapeHtml(own?.topic || "")}">
             <label class="form-label" for="student-presentation-position-${lessonId}">Место</label>
             <select class="form-control" id="student-presentation-position-${lessonId}">${options}</select>
             <button class="btn btn-primary" ${busy || !connected ? "disabled" : ""}
                 onclick="saveStudentPresentation(${lessonId})">${own ? "Сохранить" : "Записаться"}</button>
-            <small>${/[–—-]/.test(queue.time) ? "Тему и место можно менять до конца занятия." : "Тему и место можно менять до полуночи."}</small></div>` : ""}
+            <small>${/[–—-]/.test(queue.time) ? "Запись можно менять до конца занятия." : "Запись можно менять до полуночи."}</small></div>` : ""}
         ${adminSwap}</details>`;
 }
 
@@ -1197,6 +1197,7 @@ function syncLessonGroup(prefix) {
             && !sessionTypes.includes(document.getElementById(prefix + "-type").value)
             && /золотухин/i.test(document.getElementById(prefix + "-teacher").value);
     }
+    syncQueueOptions(prefix);
     const separated = subject === ENGLISH_SUBJECT && !sessionTypes.includes(document.getElementById(prefix + "-type")?.value);
     select.disabled = !separated;
     if (!separated) select.value = "";
@@ -1207,6 +1208,10 @@ function lessonGroupOptions(selected = "") {
     return `<option value="" ${selected ? "" : "selected"}>Общее занятие</option>
         <option value="МН-4-25-01" ${selected === "МН-4-25-01" ? "selected" : ""}>МН-4-25-01</option>
         <option value="МН-4-25-02" ${selected === "МН-4-25-02" ? "selected" : ""}>МН-4-25-02</option>`;
+}
+
+function syncQueueOptions(prefix) {
+    document.getElementById(prefix + "-queue-options").hidden = !document.getElementById(prefix + "-queue").checked;
 }
 
 function lessonFields(prefix, lesson = {}) {
@@ -1221,7 +1226,10 @@ function lessonFields(prefix, lesson = {}) {
         <div><label class="form-label" for="${prefix}-teacher">Преподаватель</label><input class="form-control" id="${prefix}-teacher" oninput="syncLessonGroup('${prefix}')" maxlength="100" value="${escapeHtml(lesson.teacher || "")}"></div>
         <div><label class="form-label" for="${prefix}-room">Аудитория</label><input class="form-control" id="${prefix}-room" maxlength="100" value="${escapeHtml(lesson.room || "")}"></div>
         <div class="wide"><label class="form-label" for="${prefix}-url">Ссылка, необязательно</label><input class="form-control" type="url" id="${prefix}-url" maxlength="1000" placeholder="https://..." value="${escapeHtml(lesson.url || "")}"></div>
-        <label class="wide checkbox-label"><input type="checkbox" id="${prefix}-queue" onchange="this.dataset.manual='1'" ${lesson.speakerQueue ? "checked" : ""}> Очередь выступлений</label>
+        <label class="wide checkbox-label"><input type="checkbox" id="${prefix}-queue" onchange="this.dataset.manual='1';syncQueueOptions('${prefix}')" ${lesson.speakerQueue ? "checked" : ""}> Очередь выступлений</label>
+        <div class="wide" id="${prefix}-queue-options" ${lesson.speakerQueue ? "" : "hidden"}>
+            <label class="checkbox-label"><input type="checkbox" id="${prefix}-topic-required" ${lesson.topicRequired === false ? "" : "checked"}> Тема обязательна</label>
+        </div>
     </div>`;
 }
 
@@ -1234,6 +1242,7 @@ function lessonPayload(prefix) {
         group: document.getElementById(`${prefix}-group`).value,
         teacher: document.getElementById(`${prefix}-teacher`).value.trim(),
         room: document.getElementById(`${prefix}-room`).value.trim(),
+        topicRequired: document.getElementById(`${prefix}-topic-required`).checked,
         speakerQueue: document.getElementById(`${prefix}-queue`).checked,
         url: document.getElementById(`${prefix}-url`).value.trim()};
 }

@@ -127,3 +127,32 @@ def test_admin_controls_any_queue_without_losing_entries(service):
                                firstId=queue['entries'][0]['presentationId'], firstPosition=7,
                                secondPosition=4, secondId=None))
     assert service.db.get_student_presentations([lid])[0]['position'] == 4
+
+
+def test_optional_topics_are_independent_and_survive_rule_changes(service):
+    for uid in (1, 2):
+        register(service, uid)
+    data = dict(subject='Защита проекта', type='Защита курсового проекта', date='15.09.2026',
+                time='18:30', teacher='Иванов', room='305', speakerQueue=True, topicRequired=False)
+    service.perform(ADMIN, dict(data, action='create_lesson'))
+    lid = next(x['id'] for x in service.state(ADMIN)['adminLessons'] if x['subject'] == data['subject'])
+    save = dict(action='save_student_presentation', lessonId=lid)
+    service.perform(1, dict(save, position=1))
+    service.perform(2, dict(save, position=2, topic='   '))
+    service.perform(1, dict(save, position=3, topic='Мой проект'))
+    with pytest.raises(ActionError):
+        service.perform(2, dict(save, position=2, topic='МОЙ ПРОЕКТ'))
+    service.perform(1, dict(save, position=3, topic=''))
+    edit = dict(data, action='update_lesson', lessonId=lid)
+    with pytest.raises(ActionError):
+        service.perform(1, edit)
+    with pytest.raises(ActionError):
+        service.perform(ADMIN, dict(edit, topicRequired='false'))
+    service.perform(ADMIN, dict(edit, topicRequired=True))
+    with pytest.raises(ActionError):
+        service.perform(2, dict(save, position=4, topic=''))
+    queue = next(x for x in service.student_presentations(1) if x['lessonId'] == lid)
+    assert queue['topicRequired']
+    assert {(x['position'], x['topic']) for x in queue['entries']} == {(2, ''), (3, '')}
+    service.perform(ADMIN, edit)
+    service.perform(2, dict(save, position=4))

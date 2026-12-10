@@ -139,6 +139,8 @@ class Service:
         if len(times) == 2 and times[0] >= times[1]:
             raise ActionError('Проверьте время начала и окончания занятия.')
         day_names = ('Пн.', 'Вт.', 'Ср.', 'Чт.', 'Пт.', 'Сб.', 'Вс.')
+        if 'topicRequired' in data and type(data['topicRequired']) is not bool:
+            raise ActionError('Проверьте настройку обязательности темы.')
         if 'speakerQueue' in data and type(data['speakerQueue']) is not bool:
             raise ActionError('Проверьте настройку очереди выступлений.')
         meeting_url = Service._optional_url(data.get('url', ''), 'пару')
@@ -150,6 +152,7 @@ class Service:
             'date': value,
             'day': day_names[lesson_date.weekday()],
             'speakerQueue': data.get('speakerQueue'),
+            **({'topicRequired': data['topicRequired']} if 'topicRequired' in data else {}),
             'time': '–'.join(times),
             'type': lesson_type,
             'subject': subject,
@@ -377,6 +380,7 @@ class Service:
                 'teacher': lesson['teacher'],
                 'room': lesson['room'],
                 'entries': entries,
+                'topicRequired': lesson.get('topicRequired', True),
                 'slotCount': max(20, max((item['position'] for item in entries), default=0) + 1),
                 'editable': now < self._student_presentation_end(lesson),
                 'canSwap': self.is_admin(user_id),
@@ -567,7 +571,13 @@ class Service:
                 now = datetime.now(ZoneInfo(APP_TIMEZONE))
                 if now >= self._student_presentation_end(lesson):
                     raise ActionError('Пара уже закончилась.', 409)
-                topic = clean_text(data.get('topic'), 'тему выступления', 3, 200)
+                raw_topic = data.get('topic', '')
+                if isinstance(raw_topic, str) and not raw_topic.strip():
+                    if lesson.get('topicRequired', True):
+                        raise ActionError('Укажите тему выступления.')
+                    topic = ''
+                else:
+                    topic = clean_text(raw_topic, 'тему выступления', 3, 200)
                 entries = self.db.get_student_presentations([lesson_id])
                 slot_count = max(20, max((item['position'] for item in entries), default=0) + 1)
                 if position > slot_count:

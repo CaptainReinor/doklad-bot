@@ -82,6 +82,9 @@ function auth(id) {
             await record.locator('summary').click();
             assert.equal(await toggle.isChecked(), !enabled);
             await toggle.setChecked(enabled);
+            const required = admin.locator(`#lesson-${lessonId}-topic-required`);
+            assert.equal(await required.isVisible(),enabled);
+            if (enabled) await required.uncheck();
             await record.getByRole('button',{name:'Сохранить',exact:true}).click();
             await admin.waitForFunction(([id,on])=>!busy && adminLessons.find(x=>x.id===id).speakerQueue===on,
                 [lessonId,enabled]);
@@ -89,9 +92,19 @@ function auth(id) {
             assert.equal(await student.locator(`#student-presentation-${lessonId}`).count(),Number(enabled));
         }
         assert.equal(await student.evaluate(id=>studentPresentations.find(q=>q.lessonId===id).entries.length,lessonId),2);
+        const box = student.locator(`#student-presentation-${lessonId}`);
+        if (!await box.evaluate(el=>el.open)) await box.locator(':scope > summary').click();
+        const topic = student.locator(`#student-presentation-topic-${lessonId}`);
+        assert.equal(await topic.getAttribute('placeholder'),'Необязательно');
+        await topic.fill('');
+        await box.getByRole('button',{name:'Сохранить',exact:true}).click();
+        await student.waitForFunction(id=>!busy && studentPresentations.find(q=>q.lessonId===id)
+            .entries.some(e=>e.isMine && e.topic===''),lessonId);
+        assert.equal(await admin.locator('#newLesson-topic-required').isVisible(),false);
         await admin.locator('#newLesson-subject').fill('Новая дисциплина');
         assert.equal(await admin.locator('#newLesson-queue').isChecked(),false);
         await admin.locator('#newLesson-queue').check();
+        assert.equal(await admin.locator('#newLesson-topic-required').isChecked(),true);
         assert.equal(await admin.evaluate(()=>lessonPayload('newLesson').speakerQueue),true);
         await admin.evaluate(()=>switchTab('today'));
         await admin.evaluate(id=>{
