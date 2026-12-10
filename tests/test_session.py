@@ -5,7 +5,7 @@ import pytest
 from conftest import ADMIN, register
 
 from notifications import check_notifications, lesson_day_message, notification_html
-from service import ENGLISH_SUBJECT, SESSION_TYPES
+from service import ENGLISH_SUBJECT, SESSION_TYPES, ActionError
 
 
 def test_session_is_shared_and_start_only_survives_edit(service):
@@ -100,3 +100,30 @@ def test_defense_signup_is_scoped_and_closes_at_midnight(service):
     assert queue['lessonId'] == 50 and queue['editable'] and queue['canSwap']
     assert not service.student_presentations(1, lessons=lessons, now=now)[0]['canSwap']
     assert not service.student_presentations(1, lessons=lessons, now=now + timedelta(minutes=1))
+
+
+def test_admin_controls_any_queue_without_losing_entries(service):
+    register(service, 1)
+    data = dict(subject='Новая дисциплина', type='Экзамен', date='15.09.2026', time='18:30',
+                teacher='Иванов', room='305', speakerQueue=True)
+    service.perform(ADMIN, dict(data, action='create_lesson'))
+    lesson = next(x for x in service.state(ADMIN)['adminLessons'] if x['subject'] == data['subject'])
+    lid = lesson['id']
+    edit = dict(data, action='update_lesson', lessonId=lid)
+    signup = dict(action='save_student_presentation', lessonId=lid, position=7, topic='Новая тема')
+    with pytest.raises(ActionError):
+        service.perform(1, edit)
+    with pytest.raises(ActionError):
+        service.perform(ADMIN, dict(edit, speakerQueue='false'))
+    service.perform(1, signup)
+    service.perform(ADMIN, dict(edit, speakerQueue=False))
+    assert all(x['lessonId'] != lid for x in service.student_presentations(1))
+    with pytest.raises(ActionError):
+        service.perform(1, dict(signup, position=4))
+    service.perform(ADMIN, edit)
+    queue = next(x for x in service.student_presentations(ADMIN) if x['lessonId'] == lid)
+    assert queue['canSwap'] and queue['entries'][0]['position'] == 7
+    service.perform(ADMIN, dict(action='admin_swap_student_presentations', lessonId=lid,
+                               firstId=queue['entries'][0]['presentationId'], firstPosition=7,
+                               secondPosition=4, secondId=None))
+    assert service.db.get_student_presentations([lid])[0]['position'] == 4

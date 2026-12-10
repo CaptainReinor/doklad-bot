@@ -178,6 +178,9 @@ class Database:
                 updated_at TEXT NOT NULL)''')
             if 'meeting_url' not in {r['name'] for r in conn.execute('PRAGMA table_info(lessons)')}:
                 conn.execute("ALTER TABLE lessons ADD COLUMN meeting_url TEXT NOT NULL DEFAULT ''")
+            # NULL preserves automatic lists for lessons created before the switch existed.
+            if 'speaker_queue' not in {r['name'] for r in conn.execute('PRAGMA table_info(lessons)')}:
+                conn.execute('ALTER TABLE lessons ADD COLUMN speaker_queue INTEGER CHECK (speaker_queue IN (0,1))')
             conn.executemany('''INSERT OR IGNORE INTO lessons
                 (id, lesson_date, day_name, lesson_time, lesson_type, subject, teacher,
                  room, group_name, meeting_url, active, deleted, created_at, updated_at)
@@ -792,6 +795,7 @@ class Database:
             'id': row['id'], 'date': row['lesson_date'], 'day': row['day_name'],
             'time': row['lesson_time'], 'type': row['lesson_type'], 'subject': row['subject'],
             'teacher': row['teacher'], 'room': row['room'], 'group': row['group_name'],
+            'speakerQueue': None if row['speaker_queue'] is None else bool(row['speaker_queue']),
             'url': row['meeting_url'], 'active': bool(row['active'])
         }
 
@@ -843,10 +847,10 @@ class Database:
             now = timestamp()
             cursor = conn.execute('''INSERT INTO lessons
                 (lesson_date, day_name, lesson_time, lesson_type, subject, teacher, room,
-                 group_name, meeting_url, active, deleted, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)''',
+                 group_name, meeting_url, speaker_queue, active, deleted, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)''',
                 (lesson['date'], lesson['day'], lesson['time'], lesson['type'], lesson['subject'],
-                 lesson['teacher'], lesson['room'], lesson['group'], lesson['url'], now, now))
+                 lesson['teacher'], lesson['room'], lesson['group'], lesson['url'], lesson.get('speakerQueue'), now, now))
             return self._lesson(conn, cursor.lastrowid)
 
     def update_lesson(self, lesson_id, lesson):
@@ -855,9 +859,11 @@ class Database:
             if not self._lesson(conn, lesson_id):
                 raise ValueError('Занятие не найдено.')
             conn.execute('''UPDATE lessons SET lesson_date=?, day_name=?, lesson_time=?, lesson_type=?,
-                subject=?, teacher=?, room=?, group_name=?, meeting_url=?, updated_at=? WHERE id=?''',
+                subject=?, teacher=?, room=?, group_name=?, meeting_url=?,
+                speaker_queue=COALESCE(?, speaker_queue), updated_at=? WHERE id=?''',
                 (lesson['date'], lesson['day'], lesson['time'], lesson['type'], lesson['subject'],
-                 lesson['teacher'], lesson['room'], lesson['group'], lesson['url'], timestamp(), lesson_id))
+                 lesson['teacher'], lesson['room'], lesson['group'], lesson['url'], lesson.get('speakerQueue'),
+                 timestamp(), lesson_id))
             return self._lesson(conn, lesson_id)
 
     def set_lesson_active(self, lesson_id, active):
@@ -893,10 +899,18 @@ class Database:
                 WHERE p.lesson_id IN ({placeholders})
                 ORDER BY p.lesson_id, p.position''', lesson_ids)]
 
+    @staticmethod
+    def _check_queue_open(conn, lesson_id):
+        # The admin may have closed the list since the request was validated.
+        if not conn.execute('''SELECT 1 FROM lessons WHERE id=? AND active=1 AND deleted=0
+                               AND COALESCE(speaker_queue, 1)=1''', (lesson_id,)).fetchone():
+            raise BookingConflict('Запись на выступление закрыта.')
+
     def move_student_presentation(self, lesson_id, first_id, second_id,
                                   first_position, second_position, *, actor_id):
         with self.connection() as conn:
             conn.execute('BEGIN IMMEDIATE')
+            self._check_queue_open(conn, lesson_id)
             first = conn.execute('''SELECT position FROM student_presentations
                 WHERE lesson_id=? AND id=?''', (lesson_id, first_id)).fetchone()
             target = conn.execute('''SELECT id FROM student_presentations
@@ -926,6 +940,7 @@ class Database:
         try:
             with self.connection() as conn:
                 conn.execute('BEGIN IMMEDIATE')
+                self._check_queue_open(conn, lesson_id)
                 duplicate = conn.execute('''SELECT user_id FROM student_presentations
                     WHERE lesson_id=? AND topic_key=? AND user_id<>?''',
                                          (lesson_id, topic_key, user_id)).fetchone()

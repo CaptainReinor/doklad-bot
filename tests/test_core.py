@@ -572,7 +572,7 @@ def test_admin_swaps_two_students_preserving_topics_and_saving_audit(service, bu
     assert service.db.get_student_presentations([payload['lessonId']]) == after
 
 
-@pytest.mark.parametrize('case', ['student', 'same', 'missing', 'other_lesson', 'ended', 'other_subject'])
+@pytest.mark.parametrize('case', ['student', 'same', 'missing', 'other_lesson', 'ended', 'closed_queue'])
 def test_admin_swap_rejects_unauthorized_or_invalid_changes(service, business_presentations, case):
     payload = dict(business_presentations)
     actor = ADMIN
@@ -591,10 +591,9 @@ def test_admin_swap_rejects_unauthorized_or_invalid_changes(service, business_pr
     elif case == 'ended':
         with service.db.connection() as conn:
             conn.execute("UPDATE lessons SET lesson_date='13.09.2026' WHERE id=?", (payload['lessonId'],))
-    elif case == 'other_subject':
+    elif case == 'closed_queue':
         with service.db.connection() as conn:
-            conn.execute("UPDATE lessons SET subject='Методы реализации научно-исследовательских проектов' WHERE id=?",
-                         (payload['lessonId'],))
+            conn.execute('UPDATE lessons SET speaker_queue=0 WHERE id=?', (payload['lessonId'],))
     before = service.db.get_student_presentations([business_presentations['lessonId']])
     with pytest.raises(ActionError):
         service.perform(actor, payload)

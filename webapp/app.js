@@ -11,6 +11,7 @@ const REPORT_ORDER_SUBJECT = "Управление программами и п�
 const openStudentPresentationQueues = new Set();
 const visibleStudentPresentationPlaces = new Map();
 let bookings = [], myBookings = [], notificationSettings = {};
+let autoQueueSubjects = [];
 let adminTopics = [], adminLessons = [], adminAssignments = [], adminAnnouncements = [];
 let adminTopicDrafts = [], adminAuditLog = [], adminStats = null;
 let adminTopicDraftNotification = "";
@@ -303,6 +304,7 @@ function applyState(data) {
     isRegistered = Boolean(userData);
     isAdmin = data.isAdmin === true;
     adminTopics = isAdmin && Array.isArray(data.adminTopics) ? data.adminTopics : [];
+    autoQueueSubjects = isAdmin ? data.autoQueueSubjects || [] : [];
     adminLessons = isAdmin && Array.isArray(data.adminLessons) ? data.adminLessons : [];
     adminAssignments = isAdmin && Array.isArray(data.adminAssignments) ? data.adminAssignments : [];
     adminAnnouncements = isAdmin && Array.isArray(data.adminAnnouncements) ? data.adminAnnouncements : [];
@@ -495,9 +497,10 @@ function renderLessonReportNote(lesson, lessons) {
         item.subject === lesson.subject && item.deadline === lesson.date)
         .sort((a, b) => a.number - b.number || a.id - b.id);
     if (!reports.length) return "";
+    const manualOrder = studentPresentations.some(queue => queue.lessonId === lesson.id);
     return `<div class="lesson-report-note"><strong>Вы выступаете с докладом</strong>
         ${reports.map(item => `<div class="lesson-report-item">
-            <p>Ваша очередь: <strong>${escapeHtml(item.number)}</strong></p>
+            <p>${manualOrder ? "Номер темы" : "Ваша очередь"}: <strong>${escapeHtml(item.number)}</strong></p>
             <p>Ваша тема: <strong>${escapeHtml(item.title)}</strong></p>
             ${resourceButton(item.url, "Материалы доклада")}</div>`).join("")}</div>`;
 }
@@ -610,7 +613,7 @@ function renderStudentPresentationQueue(lessonId) {
             <select class="form-control" id="student-presentation-position-${lessonId}">${options}</select>
             <button class="btn btn-primary" ${busy || !connected ? "disabled" : ""}
                 onclick="saveStudentPresentation(${lessonId})">${own ? "Сохранить" : "Записаться"}</button>
-            <small>Тему и место можно менять до конца пары.</small></div>` : ""}
+            <small>${/[–—-]/.test(queue.time) ? "Тему и место можно менять до конца занятия." : "Тему и место можно менять до полуночи."}</small></div>` : ""}
         ${adminSwap}</details>`;
 }
 
@@ -1188,6 +1191,12 @@ function syncLessonGroup(prefix) {
     const subject = document.getElementById(`${prefix}-subject`)?.value.trim();
     const select = document.getElementById(`${prefix}-group`);
     if (!select) return;
+    const queue = document.getElementById(prefix + "-queue");
+    if (prefix === "newLesson" && queue && !queue.dataset.manual) {
+        queue.checked = autoQueueSubjects.includes(subject)
+            && !sessionTypes.includes(document.getElementById(prefix + "-type").value)
+            && /золотухин/i.test(document.getElementById(prefix + "-teacher").value);
+    }
     const separated = subject === ENGLISH_SUBJECT && !sessionTypes.includes(document.getElementById(prefix + "-type")?.value);
     select.disabled = !separated;
     if (!separated) select.value = "";
@@ -1209,9 +1218,10 @@ function lessonFields(prefix, lesson = {}) {
         <div><label class="form-label" for="${prefix}-type">Тип</label><select class="form-control" id="${prefix}-type" onchange="syncLessonGroup('${prefix}')">${["Л","ПЗ",...sessionTypes].map(t => `<option ${lesson.type === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>
         <div class="wide"><label class="form-label" for="${prefix}-subject">Дисциплина</label><input class="form-control" id="${prefix}-subject" list="scheduleSubjectSuggestions" maxlength="200" value="${escapeHtml(lesson.subject || "")}" placeholder="Выберите или введите дисциплину" oninput="fillTeacherFromSubject('${prefix}')"></div>
         <div><label class="form-label" for="${prefix}-group">Группа</label><select class="form-control" id="${prefix}-group" ${lesson.subject === ENGLISH_SUBJECT && !sessionTypes.includes(lesson.type) ? "" : "disabled"}>${lessonGroupOptions(lesson.group || "")}</select></div>
-        <div><label class="form-label" for="${prefix}-teacher">Преподаватель</label><input class="form-control" id="${prefix}-teacher" maxlength="100" value="${escapeHtml(lesson.teacher || "")}"></div>
+        <div><label class="form-label" for="${prefix}-teacher">Преподаватель</label><input class="form-control" id="${prefix}-teacher" oninput="syncLessonGroup('${prefix}')" maxlength="100" value="${escapeHtml(lesson.teacher || "")}"></div>
         <div><label class="form-label" for="${prefix}-room">Аудитория</label><input class="form-control" id="${prefix}-room" maxlength="100" value="${escapeHtml(lesson.room || "")}"></div>
         <div class="wide"><label class="form-label" for="${prefix}-url">Ссылка, необязательно</label><input class="form-control" type="url" id="${prefix}-url" maxlength="1000" placeholder="https://..." value="${escapeHtml(lesson.url || "")}"></div>
+        <label class="wide checkbox-label"><input type="checkbox" id="${prefix}-queue" onchange="this.dataset.manual='1'" ${lesson.speakerQueue ? "checked" : ""}> Очередь выступлений</label>
     </div>`;
 }
 
@@ -1224,6 +1234,7 @@ function lessonPayload(prefix) {
         group: document.getElementById(`${prefix}-group`).value,
         teacher: document.getElementById(`${prefix}-teacher`).value.trim(),
         room: document.getElementById(`${prefix}-room`).value.trim(),
+        speakerQueue: document.getElementById(`${prefix}-queue`).checked,
         url: document.getElementById(`${prefix}-url`).value.trim()};
 }
 
@@ -1251,7 +1262,7 @@ function renderScheduleEditor() {
         <h4>Добавить занятие</h4>${lessonFields("newLesson")}
         <button class="btn btn-primary" onclick="createLesson()">Добавить занятие</button>
         <div class="admin-records">${lessons.map(lesson => `<details class="admin-record ${lesson.active ? "" : "archived"}">
-            <summary>${escapeHtml(lesson.date)} · ${escapeHtml(lesson.time)} · ${escapeHtml(lessonTitle(lesson))} ${lesson.active ? "" : "(архив)"}</summary>
+            <summary>${escapeHtml(lesson.date)} · ${escapeHtml(lesson.time)} · ${escapeHtml(lessonTitle(lesson))} ${lesson.speakerQueue ? " · Очередь" : ""} ${lesson.active ? "" : "(архив)"}</summary>
             ${lessonFields(`lesson-${lesson.id}`, lesson)}
             <div class="admin-actions">
                 <button class="btn btn-outline" onclick="saveLesson(${lesson.id})">Сохранить</button>

@@ -74,6 +74,26 @@ function auth(id) {
         await student.evaluate(()=>refreshState());
         assert.deepEqual(await student.evaluate(id=>studentPresentations.find(q=>q.lessonId===id).entries.map(e=>[e.position,e.topic]),lessonId),
             [[7,'Тестовая тема 102'],[10,'Тестовая тема 101']]);
+        await admin.evaluate(()=>switchTab('admin'));
+        await admin.getByRole('button',{name:'Управление расписанием'}).click();
+        const toggle = admin.locator(`#lesson-${lessonId}-queue`);
+        const record = admin.locator('details.admin-record').filter({has:toggle});
+        for (const enabled of [false,true]) {
+            await record.locator('summary').click();
+            assert.equal(await toggle.isChecked(), !enabled);
+            await toggle.setChecked(enabled);
+            await record.getByRole('button',{name:'Сохранить',exact:true}).click();
+            await admin.waitForFunction(([id,on])=>!busy && adminLessons.find(x=>x.id===id).speakerQueue===on,
+                [lessonId,enabled]);
+            await student.evaluate(()=>refreshState());
+            assert.equal(await student.locator(`#student-presentation-${lessonId}`).count(),Number(enabled));
+        }
+        assert.equal(await student.evaluate(id=>studentPresentations.find(q=>q.lessonId===id).entries.length,lessonId),2);
+        await admin.locator('#newLesson-subject').fill('Новая дисциплина');
+        assert.equal(await admin.locator('#newLesson-queue').isChecked(),false);
+        await admin.locator('#newLesson-queue').check();
+        assert.equal(await admin.evaluate(()=>lessonPayload('newLesson').speakerQueue),true);
+        await admin.evaluate(()=>switchTab('today'));
         await admin.evaluate(id=>{
             const queue=studentPresentations.find(q=>q.lessonId===id);
             queue.entries=queue.entries.slice(0,1);

@@ -36,10 +36,6 @@ def is_course_defense_queue(lesson):
             and lesson.get('subject') == 'Управление программами и портфелями проектов')
 
 
-def allows_admin_reordering(lesson):
-    return lesson.get('subject') == 'Управление бизнес-процессами' or is_course_defense_queue(lesson)
-
-
 class ActionError(ValueError):
     def __init__(self, message, status=400):
         super().__init__(message)
@@ -143,6 +139,8 @@ class Service:
         if len(times) == 2 and times[0] >= times[1]:
             raise ActionError('Проверьте время начала и окончания занятия.')
         day_names = ('Пн.', 'Вт.', 'Ср.', 'Чт.', 'Пт.', 'Сб.', 'Вс.')
+        if 'speakerQueue' in data and type(data['speakerQueue']) is not bool:
+            raise ActionError('Проверьте настройку очереди выступлений.')
         meeting_url = Service._optional_url(data.get('url', ''), 'пару')
         subject = clean_text(data.get('subject'), 'название дисциплины', 3, 200)
         separate = subject == ENGLISH_SUBJECT and lesson_type not in SESSION_TYPES
@@ -151,6 +149,7 @@ class Service:
         return {
             'date': value,
             'day': day_names[lesson_date.weekday()],
+            'speakerQueue': data.get('speakerQueue'),
             'time': '–'.join(times),
             'type': lesson_type,
             'subject': subject,
@@ -322,8 +321,8 @@ class Service:
     @staticmethod
     def _student_presentation_end(lesson):
         times = re.findall(r'\d{1,2}[.:]\d{2}', lesson.get('time', ''))
-        if len(times) == 1 and is_course_defense_queue(lesson):
-            # No end time was published. Keep signup open through the defense day.
+        if len(times) == 1 and lesson.get('type') in SESSION_TYPES:
+            # No end time was published. Keep signup open through the event day.
             day = datetime.strptime(lesson['date'], '%d.%m.%Y')
             return day.replace(tzinfo=ZoneInfo(APP_TIMEZONE)) + timedelta(days=1)
         if len(times) < 2:
@@ -335,6 +334,8 @@ class Service:
 
     @staticmethod
     def _is_student_presentation_lesson(lesson):
+        if lesson.get('speakerQueue') is not None:
+            return lesson['speakerQueue']
         if is_course_defense_queue(lesson):
             return True
         return (lesson.get('type') not in SESSION_TYPES and lesson.get('subject') in STUDENT_PRESENTATION_SUBJECTS and
@@ -378,7 +379,7 @@ class Service:
                 'entries': entries,
                 'slotCount': max(20, max((item['position'] for item in entries), default=0) + 1),
                 'editable': now < self._student_presentation_end(lesson),
-                'canSwap': self.is_admin(user_id) and allows_admin_reordering(lesson),
+                'canSwap': self.is_admin(user_id),
             })
         return result
 
@@ -446,7 +447,11 @@ class Service:
                 {'bookingId': row['id'], 'user': row['booked_by'], 'group': row['group_name']}
                 for row in rows if row['topic'] == topic['title']
             ]} for topic in all_topics]
-            result['adminLessons'] = self.db.get_lessons(include_inactive=True)
+            result['autoQueueSubjects'] = sorted(STUDENT_PRESENTATION_SUBJECTS)
+            result['adminLessons'] = [
+                dict(item, speakerQueue=self._is_student_presentation_lesson(item))
+                for item in self.db.get_lessons(include_inactive=True)
+            ]
             result['adminAssignments'] = (catalog_data['assignments'] if catalog_data is not None
                                           else self.assignments())
             result['adminAnnouncements'] = announcements
@@ -528,7 +533,6 @@ class Service:
                     raise ActionError('Выберите другое место.')
                 lesson = next((item for item in self.visible_lessons(user_id)
                                if item['id'] == lesson_id and
-                               allows_admin_reordering(item) and
                                self._is_student_presentation_lesson(item)), None)
                 if not lesson:
                     raise ActionError('Пара не найдена.')
